@@ -46,6 +46,13 @@ function parseTask(body, partial) {
     out.priority = b.priority;
   }
 
+  if (!partial && b.fileId !== undefined && b.fileId !== null && b.fileId !== '') {
+    if (typeof b.fileId !== 'string' || !ObjectId.isValid(b.fileId)) {
+      throw new Error('Field "fileId" tidak valid');
+    }
+    out.fileId = b.fileId;
+  }
+
   if (b.completed !== undefined) {
     if (typeof b.completed !== 'boolean') throw new Error('Field "completed" tidak valid');
     out.completed = b.completed;
@@ -61,7 +68,9 @@ export default async function handler(req, res) {
   }
 
   try {
-    const col = (await getDb()).collection('tasks');
+    const db = await getDb();
+    const col = db.collection('tasks');
+    const files = db.collection('files');
 
     if (!indexReady) {
       await col.createIndex({ clientId: 1, createdAt: 1 });
@@ -84,6 +93,17 @@ export default async function handler(req, res) {
         return res.status(429).json({ error: 'Jumlah tugas sudah mencapai batas' });
       }
       const data = parseTask(req.body, false);
+      let file = null;
+      if (data.fileId) {
+        file = await files.findOne(
+          { _id: new ObjectId(data.fileId), clientId },
+          { projection: { name: 1, size: 1 } }
+        );
+        if (!file) throw new Error('Field "fileId" tidak valid');
+        if (await col.findOne({ fileId: file._id, clientId })) {
+          throw new Error('Field "fileId" sudah dipakai tugas lain');
+        }
+      }
       const now = new Date();
       const doc = {
         clientId,
@@ -93,6 +113,7 @@ export default async function handler(req, res) {
         deadline: data.deadline,
         priority: data.priority,
         completed: data.completed === true,
+        ...(file ? { fileId: file._id, fileName: file.name, fileSize: file.size } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -116,8 +137,10 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true });
       }
 
-      const r = await col.deleteOne(filter);
-      if (r.deletedCount === 0) return res.status(404).json({ error: 'Tugas tidak ditemukan' });
+      const task = await col.findOne(filter);
+      if (!task) return res.status(404).json({ error: 'Tugas tidak ditemukan' });
+      await col.deleteOne(filter);
+      if (task.fileId) await files.deleteOne({ _id: task.fileId, clientId });
       return res.status(200).json({ ok: true });
     }
 

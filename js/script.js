@@ -154,14 +154,94 @@ function getClientId() {
 }
 const clientId = getClientId();
 
-async function api(query = '', options = {}) {
-  const res = await fetch('/api/tasks' + query, {
+async function request(url, options = {}) {
+  const res = await fetch(url, {
     ...options,
-    headers: { 'Content-Type': 'application/json', 'x-client-id': clientId },
+    headers: { 'Content-Type': 'application/json', 'x-client-id': clientId, ...(options.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Permintaan ke server gagal');
+  if (!res.ok) {
+    if (res.status === 413) throw new Error('Ukuran file maksimal 4 MB');
+    throw new Error(data.error || 'Permintaan ke server gagal');
+  }
   return data;
+}
+
+const api = (query = '', options = {}) => request('/api/tasks' + query, options);
+
+// ----- Upload file -----
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_EXT = ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'zip', 'rar', '7z', 'png', 'jpg', 'jpeg'];
+const fileInput = document.getElementById('taskFile');
+const dropZone = document.getElementById('dropZone');
+const dropText = document.getElementById('dropText');
+const clearFileBtn = document.getElementById('clearFile');
+const DROP_DEFAULT = 'Klik atau seret file ke sini';
+let selectedFile = null;
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function setSelectedFile(file) {
+  if (file) {
+    const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+    let problem = '';
+    if (!ALLOWED_EXT.includes(ext)) problem = 'Jenis file tidak didukung';
+    else if (file.size === 0) problem = 'File kosong';
+    else if (file.size > MAX_FILE_BYTES) problem = 'Ukuran file maksimal 4 MB';
+    if (problem) {
+      showMsg(problem, 'err');
+      file = null;
+    }
+  }
+  selectedFile = file;
+  if (!file) fileInput.value = '';
+  dropText.textContent = file ? file.name + ' (' + formatSize(file.size) + ')' : DROP_DEFAULT;
+  dropZone.classList.toggle('has', !!file);
+  clearFileBtn.hidden = !file;
+}
+
+fileInput.addEventListener('change', () => setSelectedFile(fileInput.files[0] || null));
+clearFileBtn.addEventListener('click', () => setSelectedFile(null));
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('over');
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) setSelectedFile(f);
+});
+
+function uploadFile(file) {
+  return request('/api/files', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) },
+    body: file,
+  });
+}
+
+async function downloadFile(id) {
+  const task = tasks.find(t => t._id === id);
+  if (!task || !task.fileId) return;
+  try {
+    const res = await fetch('/api/files?id=' + encodeURIComponent(task.fileId), {
+      headers: { 'x-client-id': clientId },
+    });
+    if (!res.ok) throw new Error('File tidak dapat diunduh');
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = task.fileName || 'file';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (err) {
+    showMsg(err.message, 'err');
+  }
 }
 
 function escapeHtml(str) {
@@ -223,6 +303,7 @@ function renderTasks() {
         <div class="dl ${deadlineClass}">${deadlineDate}</div>
       </div>
       <div class="acts">
+        ${task.fileId ? `<button class="task-file" title="Unduh file">📎 ${escapeHtml(task.fileName)} (${formatSize(task.fileSize || 0)})</button>` : ''}
         <button class="task-del">Hapus</button>
       </div>
     `;
@@ -283,6 +364,9 @@ taskList.addEventListener('click', (e) => {
   if (e.target.classList.contains('task-del')) {
     deleteTask(e.target.closest('li').dataset.id);
   }
+  if (e.target.classList.contains('task-file')) {
+    downloadFile(e.target.closest('li').dataset.id);
+  }
 });
 
 taskForm.addEventListener('submit', async (e) => {
@@ -299,7 +383,15 @@ taskForm.addEventListener('submit', async (e) => {
     return;
   }
 
+  const submitBtn = taskForm.querySelector('button[type="submit"]');
+  submitBtn.disabled = true;
+  let uploaded = null;
+
   try {
+    if (selectedFile) {
+      showMsg('Mengunggah file...', 'ok');
+      uploaded = await uploadFile(selectedFile);
+    }
     const created = await api('', {
       method: 'POST',
       body: JSON.stringify({
@@ -308,14 +400,20 @@ taskForm.addEventListener('submit', async (e) => {
         description: taskDesc,
         deadline: taskDeadline,
         priority: taskPriority,
+        fileId: uploaded ? uploaded._id : undefined,
       }),
     });
     tasks.push(created);
     refresh();
     taskForm.reset();
+    setSelectedFile(null);
     showMsg('Tugas berhasil ditambahkan!', 'ok');
   } catch (err) {
+    // file sudah terunggah tapi tugas gagal dibuat -> bersihkan supaya tidak jadi sampah
+    if (uploaded) request('/api/files?id=' + encodeURIComponent(uploaded._id), { method: 'DELETE' }).catch(() => {});
     showMsg(err.message, 'err');
+  } finally {
+    submitBtn.disabled = false;
   }
 });
 

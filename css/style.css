@@ -186,3 +186,9 @@ button.btn{font:inherit;font-weight:600}
 #top{position:fixed;right:20px;bottom:20px;width:46px;height:46px;border-radius:50%;border:0;background:var(--primary);color:#fff;font-size:1.2rem;cursor:pointer;opacity:0;pointer-events:none;transition:.3s;z-index:90}
 #top.show{opacity:1;pointer-events:auto}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
+
+/* Upload file tugas */
+.drop.has{border-style:solid;color:var(--text);word-break:break-all}
+.linkbtn{background:none;border:0;color:#dc2626;font:inherit;font-size:.8rem;cursor:pointer;margin:-4px 0 12px;padding:0}
+.linkbtn:hover{text-decoration:underline}
+.acts .task-file{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

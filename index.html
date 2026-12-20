@@ -237,6 +237,14 @@
           <label>Deskripsi</label>
           <textarea id="taskDesc" placeholder="Deskripsi tugas..."></textarea>
           
+          <label>File Tugas <span style="font-weight:400;color:var(--muted)">(opsional, maks. 4 MB)</span></label>
+          <label class="drop" id="dropZone" for="taskFile">
+            <div>📎</div>
+            <span id="dropText">Klik atau seret file ke sini</span>
+            <input type="file" id="taskFile" hidden accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip,.rar,.7z,.png,.jpg,.jpeg">
+          </label>
+          <button type="button" class="linkbtn" id="clearFile" hidden>✕ Hapus file</button>
+          
           <div class="row2">
             <div>
               <label>Deadline</label>
