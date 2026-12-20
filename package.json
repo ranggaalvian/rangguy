@@ -1,5 +1,8 @@
 {
+  "name": "porto",
+  "private": true,
+  "type": "module",
   "dependencies": {
-    "@supabase/supabase-js": "^2.119.2"
+    "mongodb": "^6.0.0"
   }
 }

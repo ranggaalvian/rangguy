@@ -128,19 +128,46 @@ topBtn.addEventListener('click', () => {
 });
 
 // =====================================================
-// 7. TASK MANAGER
+// 7. TASK MANAGER (data disimpan di MongoDB lewat /api/tasks)
 // =====================================================
 const taskForm = document.getElementById('taskForm');
 const taskList = document.getElementById('taskList');
 const emptyMsg = document.getElementById('emptyMsg');
 const msg = document.getElementById('msg');
 
-let tasks = JSON.parse(localStorage.getItem('tasks')) || [];
+let tasks = [];
 
-function saveTasks() {
-  localStorage.setItem('tasks', JSON.stringify(tasks));
-  updateStats();
-  renderTasks();
+// ID anonim per browser: tugas tiap pengunjung terpisah (seperti sebelumnya dengan localStorage)
+function getClientId() {
+  try {
+    let id = localStorage.getItem('clientId');
+    if (!id) {
+      id = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : Date.now().toString(16) + Math.random().toString(16).slice(2);
+      localStorage.setItem('clientId', id);
+    }
+    return id;
+  } catch (e) {
+    return 'anonymous-' + Date.now().toString(16);
+  }
+}
+const clientId = getClientId();
+
+async function api(query = '', options = {}) {
+  const res = await fetch('/api/tasks' + query, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', 'x-client-id': clientId },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Permintaan ke server gagal');
+  return data;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
 }
 
 function updateStats() {
@@ -171,80 +198,125 @@ function getDeadlineClass(deadline) {
 
 function renderTasks() {
   taskList.innerHTML = '';
-  
+
   if (tasks.length === 0) {
     emptyMsg.style.display = 'block';
     return;
   }
-  
+
   emptyMsg.style.display = 'none';
 
-  tasks.forEach((task, index) => {
+  tasks.forEach((task) => {
     const li = document.createElement('li');
     li.className = task.completed ? 'done' : '';
-    
+    li.dataset.id = task._id;
+
     const deadlineClass = getDeadlineClass(task.deadline);
     const deadlineDate = new Date(task.deadline).toLocaleDateString('id-ID');
-    
+
     li.innerHTML = `
-      <input type="checkbox" ${task.completed ? 'checked' : ''} 
-        onchange="toggleTask(${index})">
+      <input type="checkbox" class="task-check" ${task.completed ? 'checked' : ''}>
       <div class="meta">
-        <b>${task.name}</b>
-        <span class="badge ${task.priority}">${task.priority}</span>
-        <div class="cat">${task.course}</div>
+        <b>${escapeHtml(task.name)}</b>
+        <span class="badge ${escapeHtml(task.priority)}">${escapeHtml(task.priority)}</span>
+        <div class="cat">${escapeHtml(task.course)}</div>
         <div class="dl ${deadlineClass}">${deadlineDate}</div>
       </div>
       <div class="acts">
-        <button onclick="deleteTask(${index})">Hapus</button>
+        <button class="task-del">Hapus</button>
       </div>
     `;
-    
+
     taskList.appendChild(li);
   });
 }
 
-function toggleTask(index) {
-  tasks[index].completed = !tasks[index].completed;
-  saveTasks();
+function refresh() {
+  updateStats();
+  renderTasks();
 }
 
-function deleteTask(index) {
-  if (confirm('Hapus tugas ini?')) {
-    tasks.splice(index, 1);
-    saveTasks();
+async function loadTasks() {
+  try {
+    tasks = await api();
+  } catch (err) {
+    console.error(err);
+    tasks = [];
+    showMsg('Gagal memuat tugas dari server', 'err');
   }
+  refresh();
 }
 
-taskForm.addEventListener('submit', (e) => {
+async function toggleTask(id) {
+  const task = tasks.find(t => t._id === id);
+  if (!task) return;
+  try {
+    await api('?id=' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: JSON.stringify({ completed: !task.completed }),
+    });
+    task.completed = !task.completed;
+  } catch (err) {
+    showMsg(err.message, 'err');
+  }
+  refresh();
+}
+
+async function deleteTask(id) {
+  if (!confirm('Hapus tugas ini?')) return;
+  try {
+    await api('?id=' + encodeURIComponent(id), { method: 'DELETE' });
+    tasks = tasks.filter(t => t._id !== id);
+  } catch (err) {
+    showMsg(err.message, 'err');
+  }
+  refresh();
+}
+
+taskList.addEventListener('change', (e) => {
+  if (e.target.classList.contains('task-check')) {
+    toggleTask(e.target.closest('li').dataset.id);
+  }
+});
+
+taskList.addEventListener('click', (e) => {
+  if (e.target.classList.contains('task-del')) {
+    deleteTask(e.target.closest('li').dataset.id);
+  }
+});
+
+taskForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  
+
   const taskName = document.getElementById('taskName').value.trim();
   const taskCourse = document.getElementById('taskCourse').value.trim();
   const taskDesc = document.getElementById('taskDesc').value.trim();
   const taskDeadline = document.getElementById('taskDeadline').value;
   const taskPriority = document.getElementById('taskPriority').value;
-  
+
   if (!taskName || !taskCourse || !taskDeadline) {
     showMsg('Isi semua field yang diperlukan!', 'err');
     return;
   }
-  
-  const newTask = {
-    name: taskName,
-    course: taskCourse,
-    desc: taskDesc,
-    deadline: taskDeadline,
-    priority: taskPriority,
-    completed: false,
-    createdAt: new Date().toISOString()
-  };
-  
-  tasks.push(newTask);
-  saveTasks();
-  
-  taskForm.reset();
-  showMsg('Tugas berhasil ditambahkan!', 'ok');
+
+  try {
+    const created = await api('', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: taskName,
+        course: taskCourse,
+        description: taskDesc,
+        deadline: taskDeadline,
+        priority: taskPriority,
+      }),
+    });
+    tasks.push(created);
+    refresh();
+    taskForm.reset();
+    showMsg('Tugas berhasil ditambahkan!', 'ok');
+  } catch (err) {
+    showMsg(err.message, 'err');
+  }
 });
 
 function showMsg(text, type) {
@@ -256,9 +328,34 @@ function showMsg(text, type) {
   }, 3000);
 }
 
+// Pindahkan tugas lama dari localStorage (versi sebelum MongoDB) ke database, sekali saja
+async function migrateLegacyTasks() {
+  let legacy = null;
+  try { legacy = JSON.parse(localStorage.getItem('tasks')); } catch (e) { /* abaikan */ }
+  if (!Array.isArray(legacy) || legacy.length === 0) return;
+
+  try {
+    for (const t of legacy) {
+      await api('', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: t.name,
+          course: t.course,
+          description: t.desc || '',
+          deadline: t.deadline,
+          priority: t.priority || 'Sedang',
+          completed: !!t.completed,
+        }),
+      });
+    }
+    localStorage.removeItem('tasks');
+  } catch (err) {
+    console.warn('Migrasi tugas lama gagal, akan dicoba lagi nanti:', err);
+  }
+}
+
 // Initialize
-updateStats();
-renderTasks();
+migrateLegacyTasks().then(loadTasks);
 
 // =====================================================
 // 8. SKILL BAR ANIMATION
@@ -295,79 +392,5 @@ document.querySelectorAll('a[href^="#"]').forEach(anchor => {
     }
   });
 });
-
-// =====================================================
-// 10. SUPABASE INTEGRATION
-// =====================================================
-// Load Supabase SDK
-const supabaseScript = document.createElement('script');
-supabaseScript.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
-supabaseScript.onload = async () => {
-  console.log('Supabase SDK loaded');
-  
-  // Initialize Supabase client
-  // Ganti URL dan KEY dengan kredensial Supabase Anda
-  const SUPABASE_URL = 'https://YOUR_PROJECT.supabase.co';
-  const SUPABASE_ANON_KEY = 'YOUR_ANON_KEY';
-  
-  if (window.supabase) {
-    window.supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    console.log('Supabase initialized');
-    
-    // Sync tasks dengan Supabase
-    try {
-      const { data, error } = await window.supabase
-        .from('tasks')
-        .select('*')
-        .order('created_at', { ascending: false });
-      
-      if (error) {
-        console.warn('Supabase sync failed (maybe table not created yet):', error);
-      } else if (data && data.length > 0) {
-        console.log('Tasks synced from Supabase:', data);
-        // Logika sync bisa dikembangkan lebih lanjut
-      }
-    } catch (err) {
-      console.error('Supabase initialization error:', err);
-    }
-  }
-};
-document.head.appendChild(supabaseScript);
-
-// Export Supabase client globally
-window.getSupabase = async () => {
-  if (window.supabase) return window.supabase;
-  
-  await new Promise(resolve => {
-    const checkInterval = setInterval(() => {
-      if (window.supabase) {
-        clearInterval(checkInterval);
-        resolve();
-      }
-    }, 100);
-  });
-  return window.supabase;
-};
-
-// Example: Save task to Supabase
-async function saveTaskToSupabase(taskData) {
-  const supabase = await window.getSupabase();
-  if (!supabase) {
-    console.warn('Supabase not initialized, using local storage');
-    return { success: false, message: 'Supabase not configured' };
-  }
-  
-  const { data, error } = await supabase
-    .from('tasks')
-    .insert([taskData]);
-  
-  if (error) {
-    console.error('Error saving to Supabase:', error);
-    return { success: false, error };
-  }
-  
-  console.log('Task saved to Supabase:', data);
-  return { success: true, data };
-}
 
 console.log('Script loaded successfully!');
