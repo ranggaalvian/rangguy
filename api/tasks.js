@@ -1,7 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { getDb } from '../lib/mongodb.js';
 
-const PRIORITIES = ['Tinggi', 'Sedang', 'Rendah'];
 const CLIENT_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 const MAX_TASKS_PER_CLIENT = 500;
 
@@ -37,13 +36,6 @@ function parseTask(body, partial) {
   } else {
     if (!validDate(b.deadline)) throw new Error('Field "deadline" tidak valid');
     out.deadline = b.deadline;
-  }
-
-  if (b.priority === undefined) {
-    if (!partial) out.priority = 'Sedang';
-  } else {
-    if (!PRIORITIES.includes(b.priority)) throw new Error('Field "priority" tidak valid');
-    out.priority = b.priority;
   }
 
   if (!partial && b.fileId !== undefined && b.fileId !== null && b.fileId !== '') {
@@ -111,7 +103,6 @@ export default async function handler(req, res) {
         course: data.course,
         description: data.description || '',
         deadline: data.deadline,
-        priority: data.priority,
         completed: data.completed === true,
         ...(file ? { fileId: file._id, fileName: file.name, fileSize: file.size } : {}),
         createdAt: now,

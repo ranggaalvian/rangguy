@@ -298,7 +298,6 @@ function renderTasks() {
       <input type="checkbox" class="task-check" ${task.completed ? 'checked' : ''}>
       <div class="meta">
         <b>${escapeHtml(task.name)}</b>
-        <span class="badge ${escapeHtml(task.priority)}">${escapeHtml(task.priority)}</span>
         <div class="cat">${escapeHtml(task.course)}</div>
         <div class="dl ${deadlineClass}">${deadlineDate}</div>
       </div>
@@ -376,7 +375,6 @@ taskForm.addEventListener('submit', async (e) => {
   const taskCourse = document.getElementById('taskCourse').value.trim();
   const taskDesc = document.getElementById('taskDesc').value.trim();
   const taskDeadline = document.getElementById('taskDeadline').value;
-  const taskPriority = document.getElementById('taskPriority').value;
 
   if (!taskName || !taskCourse || !taskDeadline) {
     showMsg('Isi semua field yang diperlukan!', 'err');
@@ -399,7 +397,6 @@ taskForm.addEventListener('submit', async (e) => {
         course: taskCourse,
         description: taskDesc,
         deadline: taskDeadline,
-        priority: taskPriority,
         fileId: uploaded ? uploaded._id : undefined,
       }),
     });
@@ -441,7 +438,6 @@ async function migrateLegacyTasks() {
           course: t.course,
           description: t.desc || '',
           deadline: t.deadline,
-          priority: t.priority || 'Sedang',
           completed: !!t.completed,
         }),
       });
